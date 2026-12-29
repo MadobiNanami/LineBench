@@ -81,10 +81,11 @@ func TestRunTCPingLocalhost(t *testing.T) {
 	}
 }
 
-// TestFetchPublicIP 验证公网 IP 回显接口解析及非法返回校验.
+// TestFetchPublicIP 验证通过 curl 请求 ipinfo.io 格式 JSON 接口并提取 "ip" 字段.
 func TestFetchPublicIP(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("203.0.113.42\n"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ip": "203.0.113.42", "city": "Hefei", "org": "AS4134"}`))
 	}))
 	defer srv.Close()
 
@@ -94,6 +95,13 @@ func TestFetchPublicIP(t *testing.T) {
 	}
 	if ip != "203.0.113.42" {
 		t.Fatalf("expected 203.0.113.42, got %s", ip)
+	}
+
+	if _, err := ParseIPInfoJSON([]byte(`{"city":"Hefei"}`)); err == nil {
+		t.Fatal("expected error when ip field is missing")
+	}
+	if _, err := ParseIPInfoJSON([]byte(`{"ip":"not-an-ip"}`)); err == nil {
+		t.Fatal("expected error when ip field is invalid")
 	}
 }
 

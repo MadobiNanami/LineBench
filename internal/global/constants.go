@@ -17,7 +17,7 @@ const (
 	DefaultDataDir    = "./data"
 	DefaultLogDir     = "./logs"
 	DefaultTimezone   = "Asia/Shanghai"
-	DefaultIPEchoURL  = "https://api.ipify.org"
+	DefaultIPEchoURL  = "https://ipinfo.io"
 )
 
 // 探测类型常量, 同时用于 JSONL 文件名与信封 probeType 字段.

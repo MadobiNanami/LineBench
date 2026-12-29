@@ -3,12 +3,13 @@ package probe
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"linebench/internal/config"
 	"linebench/internal/global"
@@ -61,49 +62,57 @@ func CollectEnvSnapshot(ctx context.Context, cfg *config.Config) EnvSnapshot {
 	}
 }
 
-// FetchPublicIP 通过配置的轻量回显接口获取当前公网出口 IP, 强制绕过环境变量代理.
-// echoURL 为回显服务地址, sourceIP 与 sourceInterface 为可选绑定出口参数.
+// ipInfoResponse 对应 ipinfo.io 返回 JSON 中的公网 IP 字段.
+type ipInfoResponse struct {
+	IP string `json:"ip"`
+}
+
+// FetchPublicIP 调用 curl 请求 ipinfo.io (或配置的 JSON 接口) 并解析返回 JSON 中的 "ip" 字段, 强制绕过环境变量代理.
+// echoURL 为接口地址 (默认 https://ipinfo.io), sourceIP 与 sourceInterface 为可选绑定出口参数.
 func FetchPublicIP(ctx context.Context, echoURL, sourceIP, sourceInterface string) (string, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, global.DefaultIPEchoTimeout)
-	defer cancel()
-
-	dialer := NewDialer(sourceIP, sourceInterface, global.DefaultIPEchoTimeout)
-	transport := &http.Transport{
-		Proxy:               nil,
-		DialContext:         dialer.DialContext,
-		DisableKeepAlives:   true,
-		TLSHandshakeTimeout: global.DefaultIPEchoTimeout,
+	if strings.TrimSpace(echoURL) == "" {
+		echoURL = global.DefaultIPEchoURL
 	}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   global.DefaultIPEchoTimeout,
+	maxTimeSec := int(global.DefaultIPEchoTimeout.Seconds())
+	if maxTimeSec < 1 {
+		maxTimeSec = 10
 	}
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, echoURL, nil)
+	args := []string{
+		"-sS",
+		"-L",
+		"--noproxy", "*",
+		"--max-time", strconv.Itoa(maxTimeSec),
+		"-H", "Accept: application/json",
+	}
+	if sourceInterface != "" {
+		args = append(args, "--interface", sourceInterface)
+	} else if sourceIP != "" {
+		args = append(args, "--interface", sourceIP)
+	}
+	args = append(args, echoURL)
+
+	res, err := RunCommand(ctx, global.DefaultIPEchoTimeout+2*time.Second, "curl", args...)
 	if err != nil {
-		return "", fmt.Errorf("failed to build IP echo request: %w", err)
+		return "", fmt.Errorf("curl IP lookup failed: %w (stderr: %s)", err, strings.TrimSpace(string(res.Stderr)))
 	}
-	req.Header.Set("User-Agent", global.AppName+"/"+global.Version)
+	return ParseIPInfoJSON(res.Stdout)
+}
 
-	resp, err := client.Do(req)
+// ParseIPInfoJSON 解析 ipinfo.io 返回的 JSON 数据并提取校验 "ip" 字段.
+func ParseIPInfoJSON(data []byte) (string, error) {
+	jsonBytes, err := extractJSONObject(data)
 	if err != nil {
-		return "", fmt.Errorf("IP echo request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("IP echo returned HTTP %d", resp.StatusCode)
+		return "", fmt.Errorf("failed to locate IP info JSON: %w", err)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256))
-	if err != nil {
-		return "", fmt.Errorf("failed to read IP echo body: %w", err)
+	var parsed ipInfoResponse
+	if err := json.Unmarshal(jsonBytes, &parsed); err != nil {
+		return "", fmt.Errorf("failed to parse IP info JSON: %w", err)
 	}
-	ipStr := strings.TrimSpace(string(body))
+	ipStr := strings.TrimSpace(parsed.IP)
 	if net.ParseIP(ipStr) == nil {
-		return "", fmt.Errorf("IP echo returned invalid IP %q", ipStr)
+		return "", fmt.Errorf("IP info JSON returned invalid ip %q", ipStr)
 	}
 	return ipStr, nil
 }

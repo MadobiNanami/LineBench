@@ -7,7 +7,7 @@
     "dataDir": "./data",
     "logDir": "./logs",
     "timezone": "Asia/Shanghai",
-    "ipEchoUrl": "https://api.ipify.org",
+    "ipEchoUrl": "https://ipinfo.io",
     "schedule": {
         "latencyIntervalMin": 5,
         "routeIntervalMin": 30,

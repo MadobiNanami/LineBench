@@ -167,6 +167,10 @@ func (c *Config) Validate() error {
 	}
 
 	if c.Schedule.IPCheckIntervalMin > 0 {
+		c.IPEchoURL = strings.TrimSpace(c.IPEchoURL)
+		if c.IPEchoURL != "" && !strings.Contains(c.IPEchoURL, "://") {
+			c.IPEchoURL = "https://" + c.IPEchoURL
+		}
 		if err := validateHTTPURL(c.IPEchoURL); err != nil {
 			return fmt.Errorf("invalid ipEchoUrl %q: %w", c.IPEchoURL, err)
 		}
@@ -323,6 +327,9 @@ func (c *Config) RequiredTools() []string {
 	}
 	if c.Schedule.RouteIntervalMin > 0 {
 		tools = append(tools, c.ProbeOptions.RouteTool)
+	}
+	if c.Schedule.IPCheckIntervalMin > 0 {
+		tools = append(tools, "curl")
 	}
 	if c.Schedule.BandwidthIntervalMin > 0 && c.HasBandwidthTarget() {
 		tools = append(tools, "iperf3")

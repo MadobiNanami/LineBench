@@ -1,0 +1,18 @@
+[Unit]
+Description=LineBench 7x24 Broadband Quality Monitor
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/lib/linebench
+ExecStart=/usr/local/bin/linebench run -c /etc/linebench/config.json
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

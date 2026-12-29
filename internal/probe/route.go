@@ -1,10 +1,11 @@
-// 本文件实现基于 mtr 与 nexttrace JSON 输出的路由路径追踪解析及路径哈希漂移判定.
+// 本文件实现基于 mtr (JSON/CSV 自动兼容) 与 nexttrace JSON 输出的路由路径追踪解析及路径哈希漂移判定.
 package probe
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -39,20 +40,30 @@ func RunRoute(ctx context.Context, tool, host string, count int, sourceIP, sourc
 
 	switch tool {
 	case global.RouteToolMTR:
-		args := []string{"--json", "-r", "-n", "-z", "-c", strconv.Itoa(count)}
+		commonArgs := []string{"-n", "-z", "-c", strconv.Itoa(count)}
 		if sourceInterface != "" {
-			args = append(args, "-I", sourceInterface)
+			commonArgs = append(commonArgs, "-I", sourceInterface)
 		}
 		if sourceIP != "" {
-			args = append(args, "-a", sourceIP)
+			commonArgs = append(commonArgs, "-a", sourceIP)
 		}
-		args = append(args, host)
+		commonArgs = append(commonArgs, host)
 
-		res, runErr := RunCommand(ctx, global.DefaultRouteTimeout, "mtr", args...)
-		if runErr != nil {
+		jsonArgs := append([]string{"--json", "-r"}, commonArgs...)
+		res, runErr := RunCommand(ctx, global.DefaultRouteTimeout, "mtr", jsonArgs...)
+		if runErr != nil && isMTRJSONUnsupported(string(res.Stderr)) {
+			// OpenWrt 默认 mtr-nojson 未编译 --json 支持, 自动回退至 -C (CSV) 模式.
+			csvArgs := append([]string{"-C"}, commonArgs...)
+			res, runErr = RunCommand(ctx, global.DefaultRouteTimeout, "mtr", csvArgs...)
+			if runErr != nil {
+				return RoutePayload{}, fmt.Errorf("mtr csv fallback failed: %w (stderr: %s)", runErr, strings.TrimSpace(string(res.Stderr)))
+			}
+			hops, err = ParseMTRCSV(res.Stdout)
+		} else if runErr != nil {
 			return RoutePayload{}, fmt.Errorf("mtr execution failed: %w (stderr: %s)", runErr, strings.TrimSpace(string(res.Stderr)))
+		} else {
+			hops, err = ParseMTRJSON(res.Stdout)
 		}
-		hops, err = ParseMTRJSON(res.Stdout)
 	case global.RouteToolNextTrace:
 		args := []string{"--json", "-n", "-q", strconv.Itoa(count)}
 		if sourceInterface != "" {
@@ -153,6 +164,97 @@ func ParseMTRJSON(data []byte) ([]RouteHop, error) {
 			LossPct: round2(hub.Loss),
 			AvgMs:   round2(hub.Avg),
 		})
+	}
+	return hops, nil
+}
+
+// isMTRJSONUnsupported 判断 mtr 是否因编译未启用 JSON 支持 (如 OpenWrt mtr-nojson) 而拒绝 --json 参数.
+func isMTRJSONUnsupported(stderr string) bool {
+	lower := strings.ToLower(stderr)
+	return strings.Contains(lower, "unrecognized option") ||
+		strings.Contains(lower, "invalid option") ||
+		strings.Contains(lower, "unknown option")
+}
+
+// ParseMTRCSV 解析 mtr -C 输出的 CSV 报告为标准化的路由跳切片, 兼容含/不含 Asn 列及末尾逗号格式.
+func ParseMTRCSV(data []byte) ([]RouteHop, error) {
+	reader := csv.NewReader(bytes.NewReader(data))
+	reader.FieldsPerRecord = -1
+	reader.TrimLeadingSpace = true
+
+	rows, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse mtr CSV: %w", err)
+	}
+	if len(rows) < 2 {
+		return nil, fmt.Errorf("mtr CSV contains no hop rows")
+	}
+
+	colIdx := make(map[string]int, len(rows[0]))
+	for i, name := range rows[0] {
+		key := strings.ToLower(strings.TrimSpace(name))
+		if key != "" {
+			colIdx[key] = i
+		}
+	}
+
+	ipIdx, hasIP := colIdx["ip"]
+	if !hasIP {
+		return nil, fmt.Errorf("mtr CSV header missing Ip column")
+	}
+	hopIdx, hasHop := colIdx["hop"]
+	asnIdx, hasASN := colIdx["asn"]
+	lossIdx, hasLoss := colIdx["loss%"]
+	avgIdx, hasAvg := colIdx["avg"]
+
+	hops := make([]RouteHop, 0, len(rows)-1)
+	for i, row := range rows[1:] {
+		if len(row) <= ipIdx {
+			continue
+		}
+		hopNum := i + 1
+		if hasHop && hopIdx < len(row) {
+			if n, err := strconv.Atoi(strings.TrimSpace(row[hopIdx])); err == nil && n > 0 {
+				hopNum = n
+			}
+		}
+
+		ip := strings.TrimSpace(row[ipIdx])
+		if ip == "" {
+			ip = "???"
+		}
+
+		var asn string
+		if hasASN && asnIdx < len(row) {
+			asn = strings.TrimSpace(row[asnIdx])
+			if asn == "AS???" || asn == "???" {
+				asn = ""
+			}
+		}
+
+		var lossPct, avgMs float64
+		if hasLoss && lossIdx < len(row) {
+			rawLoss := strings.TrimSuffix(strings.TrimSpace(row[lossIdx]), "%")
+			if v, err := strconv.ParseFloat(rawLoss, 64); err == nil {
+				lossPct = round2(v)
+			}
+		}
+		if hasAvg && avgIdx < len(row) {
+			if v, err := strconv.ParseFloat(strings.TrimSpace(row[avgIdx]), 64); err == nil {
+				avgMs = round2(v)
+			}
+		}
+
+		hops = append(hops, RouteHop{
+			Hop:     hopNum,
+			IP:      ip,
+			ASN:     asn,
+			LossPct: lossPct,
+			AvgMs:   avgMs,
+		})
+	}
+	if len(hops) == 0 {
+		return nil, fmt.Errorf("mtr CSV parsed zero valid hops")
 	}
 	return hops, nil
 }

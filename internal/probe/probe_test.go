@@ -143,6 +143,34 @@ func TestParseMTRAndRouteHash(t *testing.T) {
 	}
 }
 
+// TestParseMTRCSV 验证 OpenWrt mtr -C 回退模式下 CSV 输出解析 (含 Asn 列与无 Asn 列场景).
+func TestParseMTRCSV(t *testing.T) {
+	csvWithASN := []byte(`Mtr_Version,Start_Time,Status,Host,Hop,Ip,Asn,Loss%,Snt,Drop,Rcv,Best,Avg,Wrst,Jttr,Javg,Jmax,Jint,
+MTR.0.95,1798539070,OK,1.1.1.1,1,192.168.1.1,AS???,0.00,10,0,10,0.40,0.52,0.80,0.10,0.10,0.20,0.05,
+MTR.0.95,1798539070,OK,1.1.1.1,2,???,AS???,100.00,10,10,0,0.00,0.00,0.00,0.00,0.00,0.00,0.00,
+MTR.0.95,1798539070,OK,1.1.1.1,3,202.97.33.1,AS4134,10.00,10,1,9,11.20,12.34,15.60,0.80,0.90,1.20,0.40,
+`)
+	hops, err := ParseMTRCSV(csvWithASN)
+	if err != nil {
+		t.Fatalf("ParseMTRCSV failed: %v", err)
+	}
+	if len(hops) != 3 {
+		t.Fatalf("expected 3 hops, got %d", len(hops))
+	}
+	if hops[0].Hop != 1 || hops[0].IP != "192.168.1.1" || hops[0].ASN != "" || hops[0].AvgMs != 0.52 {
+		t.Fatalf("unexpected hop 1: %+v", hops[0])
+	}
+	if hops[1].IP != "???" || hops[1].LossPct != 100 {
+		t.Fatalf("unexpected hop 2: %+v", hops[1])
+	}
+	if hops[2].Hop != 3 || hops[2].IP != "202.97.33.1" || hops[2].ASN != "AS4134" || hops[2].LossPct != 10 || hops[2].AvgMs != 12.34 {
+		t.Fatalf("unexpected hop 3: %+v", hops[2])
+	}
+	if !isMTRJSONUnsupported("mtr: unrecognized option: json") {
+		t.Fatal("expected isMTRJSONUnsupported to match OpenWrt stderr")
+	}
+}
+
 // TestParseNextTraceJSON 验证带前缀日志的 nexttrace JSON 解析与纳秒 RTT 换算.
 func TestParseNextTraceJSON(t *testing.T) {
 	raw := []byte(`NextTrace banner line

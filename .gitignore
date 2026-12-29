@@ -1,0 +1,8 @@
+/init.md
+/linebench
+/dist/
+/data/
+/logs/
+/report/
+/config.json
+*.out

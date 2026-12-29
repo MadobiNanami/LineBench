@@ -1,0 +1,65 @@
+{
+    "lineTag": "net_biz",
+    "contractDownMbps": 100,
+    "contractUpMbps": 100,
+    "sourceInterface": "",
+    "sourceIp": "",
+    "dataDir": "./data",
+    "logDir": "./logs",
+    "timezone": "Asia/Shanghai",
+    "ipEchoUrl": "https://api.ipify.org",
+    "schedule": {
+        "latencyIntervalMin": 5,
+        "routeIntervalMin": 30,
+        "ipCheckIntervalMin": 30,
+        "bandwidthIntervalMin": 60,
+        "bandwidthOffsetMin": 0
+    },
+    "probeOptions": {
+        "pingCount": 20,
+        "tcpingCount": 20,
+        "routeTool": "mtr",
+        "mtrCount": 10,
+        "iperfDurationSec": 10,
+        "iperfOmitSec": 2,
+        "iperfParallelStreams": 4
+    },
+    "targets": [
+        {
+            "name": "jp-node-01",
+            "region": "JP",
+            "host": "<jp_node_ip>",
+            "tcpPort": 443,
+            "iperfPort": 5201,
+            "httpsUrl": "",
+            "enableBandwidth": true
+        },
+        {
+            "name": "us-node-01",
+            "region": "US",
+            "host": "<us_node_ip>",
+            "tcpPort": 443,
+            "iperfPort": 5201,
+            "httpsUrl": "",
+            "enableBandwidth": true
+        },
+        {
+            "name": "hk-node-01",
+            "region": "HK",
+            "host": "<hk_node_ip>",
+            "tcpPort": 443,
+            "iperfPort": 5201,
+            "httpsUrl": "",
+            "enableBandwidth": true
+        },
+        {
+            "name": "cn-baseline",
+            "region": "CN",
+            "host": "223.5.5.5",
+            "tcpPort": 443,
+            "iperfPort": 0,
+            "httpsUrl": "",
+            "enableBandwidth": false
+        }
+    ]
+}

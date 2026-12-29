@@ -49,6 +49,17 @@ rtt min/avg/max/mdev = 10.000/25.000/40.000/11.180 ms
 	if lossStats.Sent != 4 || lossStats.Received != 0 || lossStats.LossPct != 100 {
 		t.Fatalf("unexpected 100%% loss stats: %+v", lossStats)
 	}
+
+	// 验证 BusyBox ping 小数间隔报错能够触发兼容回退, 域名解析失败则不误触发.
+	if !isPingFlagUnsupported("ping: invalid number '0.20'") {
+		t.Fatal("expected BusyBox invalid number stderr to trigger fallback")
+	}
+	if !isPingFlagUnsupported("ping: cannot flood; minimal interval allowed for user is 200ms") {
+		t.Fatal("expected non-root interval stderr to trigger fallback")
+	}
+	if isPingFlagUnsupported("ping: bad address 'invalid.example'") {
+		t.Fatal("did not expect DNS failure to trigger flag fallback")
+	}
 }
 
 // TestRunTCPingLocalhost 验证 Go 原生 TCPing 能够正常完成本地 TCP 握手并统计延迟.

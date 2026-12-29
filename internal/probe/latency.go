@@ -151,13 +151,27 @@ func RunICMPPing(ctx context.Context, host string, count int, sourceIP, sourceIn
 	return ParsePingOutput(string(res.Stdout), count)
 }
 
-// isPingFlagUnsupported 判断 stderr 是否因 BusyBox 等精简版 ping 不支持参数导致失败.
+// isPingFlagUnsupported 判断 stderr 是否因 BusyBox 等精简版 ping 不支持小数间隔或参数导致失败.
 func isPingFlagUnsupported(stderr string) bool {
 	lower := strings.ToLower(stderr)
-	return strings.Contains(lower, "unrecognized option") ||
-		strings.Contains(lower, "invalid option") ||
-		strings.Contains(lower, "bad interval") ||
-		strings.Contains(lower, "usage:")
+	patterns := []string{
+		"unrecognized option",
+		"invalid option",
+		"illegal option",
+		"invalid number",
+		"bad number",
+		"bad interval",
+		"bad timing interval",
+		"minimal interval",
+		"cannot flood",
+		"usage:",
+	}
+	for _, p := range patterns {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // ParsePingOutput 解析 ping 标准输出中的逐包 RTT 与丢包统计并计算分位数和抖动.
